@@ -1,3 +1,6 @@
+import os
+
+from dotenv import load_dotenv
 import sqlite3
 from contextlib import asynccontextmanager
 
@@ -20,7 +23,22 @@ from app.security import hash_password
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    # Application startup
+    # Load environment variables
+    load_dotenv()
+
+    # Read JWT secret
+    secret = os.getenv("JWT_SECRET", "")
+
+    # Validate configuration
+    if len(secret.strip()) < 32:
+        raise RuntimeError(
+            "JWT_SECRET is missing or too short."
+        )
+
+    # Store secret in application state
+    app.state.jwt_secret = secret
+
+    # Initialize database
     app.state.path = "users.db"
 
     initialize(app.state.path)
@@ -29,9 +47,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # Application shutdown
     print("Application shutting down.")
-
 
 app = FastAPI(
     title="User Registration and Login API",
