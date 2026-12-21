@@ -9,6 +9,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Request,
+    Response,
     status
 )
 
@@ -16,8 +17,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.database import initialize, connection
-from app.schemas import UserCreate, UserPublic
-from app.security import hash_password
+from app.schemas import (
+    UserCreate,
+    UserPublic,
+    Login,
+    TokenResponse
+)
+
+from app.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    ACCESS_TOKEN_SECONDS,
+    DUMMY_HASH
+)
 
 
 @asynccontextmanager
@@ -153,3 +166,70 @@ def register(
 
     # Step 6: Return public user information
     return dict(user)
+# User login endpoint
+@app.post(
+    "/auth/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Authentication"]
+)
+def login(
+    data: Login,
+    request: Request,
+    response: Response,
+    db=Depends(connection)
+):
+
+    # Extract login credentials
+    email = data.email.lower()
+
+    password = data.password.get_secret_value()
+
+    # Retrieve user from database
+    user = db.execute(
+        """
+        SELECT id, password_hash, is_active
+        FROM users
+        WHERE email = ?
+        """,
+        (email,)
+    ).fetchone()
+
+    # Select actual or dummy password hash
+    if user is None:
+        stored_hash = DUMMY_HASH
+    else:
+        stored_hash = user["password_hash"]
+
+    # Verify submitted password
+    is_password_valid = verify_password(
+        password,
+        stored_hash
+    )
+
+    # Validate credentials and account status
+    if (
+        user is None
+        or not is_password_valid
+        or not user["is_active"]
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    # Generate JWT access token
+    access_token = create_access_token(
+        user_id=user["id"],
+        secret=request.app.state.jwt_secret
+    )
+
+    # Prevent caching of the token response
+    response.headers["Cache-Control"] = "no-store"
+
+    # Return authentication response
+    return TokenResponse(
+        access_token=access_token,
+        expires_in=ACCESS_TOKEN_SECONDS
+    )

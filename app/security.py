@@ -12,6 +12,12 @@ ACCESS_TOKEN_SECONDS = 15 * 60
 # Argon2id password hasher
 hasher = PasswordHasher(type=Type.ID)
 
+
+# Dummy hash for unknown users
+DUMMY_HASH = hasher.hash(
+    "dummy-password-for-verification"
+)
+
 # Hash a password before storing it
 def hash_password(password: str) -> str:
     return hasher.hash(password)
