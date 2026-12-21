@@ -41,7 +41,39 @@ input validation and automated API testing.
 
 ## Project Status
 
-Under development.
+## Account Status Management
+
+The project includes a local development utility for
+activating and deactivating registered user accounts.
+
+### Deactivate a user
+
+```bash
+python scripts/manage_user.py rari@example.com deactivate
+```
+
+### Activate a user
+
+```bash
+python scripts/manage_user.py rari@example.com activate
+```
+
+### View available commands
+
+```bash
+python scripts/manage_user.py --help
+```
+
+### Authentication behavior
+
+- Active users can log in and access their profiles.
+- Inactive users cannot obtain new access tokens.
+- Inactive users cannot access protected endpoints.
+- Account status is checked against the database.
+- Reactivation can restore access through an existing
+  unexpired JWT because token revocation is not implemented.
+
+This utility is intended for local development and testing.
 
 ## Author
 
