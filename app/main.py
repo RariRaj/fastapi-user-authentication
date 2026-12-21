@@ -1,5 +1,5 @@
 import os
-
+import jwt
 from dotenv import load_dotenv
 import sqlite3
 from contextlib import asynccontextmanager
@@ -12,7 +12,10 @@ from fastapi import (
     Response,
     status
 )
-
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -28,6 +31,7 @@ from app.security import (
     hash_password,
     verify_password,
     create_access_token,
+    get_token_user_id,
     ACCESS_TOKEN_SECONDS,
     DUMMY_HASH
 )
@@ -71,7 +75,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
-
+# Bearer authentication
+bearer = HTTPBearer(auto_error=False)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
@@ -233,3 +238,69 @@ def login(
         access_token=access_token,
         expires_in=ACCESS_TOKEN_SECONDS
     )
+# Authentication dependency
+def get_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db=Depends(connection)
+) -> UserPublic:
+
+    # Create a reusable authentication error
+    error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required",
+        headers={"WWW-Authenticate": "Bearer"}
+    )
+
+    # Check whether credentials are present
+    if credentials is None:
+        raise error
+
+    # Extract the JWT access token
+    token = credentials.credentials
+
+    # Validate JWT and retrieve user ID
+    try:
+        user_id = get_token_user_id(
+            token=token,
+            secret=request.app.state.jwt_secret
+        )
+
+    except (
+        jwt.InvalidTokenError,
+        ValueError,
+        TypeError,
+        OverflowError
+    ):
+        raise error from None
+
+    # Validate the SQLite user ID range
+    if not 1 <= user_id <= 2**63 - 1:
+        raise error
+
+    # Retrieve the current user
+    user = db.execute(
+        """
+        SELECT id, email, username, is_active
+        FROM users
+        WHERE id = ?
+        """,
+        (user_id,)
+    ).fetchone()
+
+    # Check account status
+    if user is None or not user["is_active"]:
+        raise error
+
+    # Return validated public user information
+    return UserPublic(**dict(user))
+@app.get(
+    "/users/me",
+    response_model=UserPublic,
+    status_code=status.HTTP_200_OK,
+    tags=["Users"]
+)
+def read_profile(
+    current_user: UserPublic = Depends(get_current_user)
+):
+    return current_user
