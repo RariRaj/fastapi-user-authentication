@@ -40,7 +40,37 @@ input validation and automated API testing.
 | GET | /users/me | Retrieve the current user's profile |
 
 ## Project Status
+## Login Rate Limiting
 
+The application implements an IP-based sliding window
+rate limiter for the login endpoint.
+
+### Configuration
+
+- Maximum login attempts: 5
+- Time window: 60 seconds
+- Endpoint: POST /auth/login
+- Storage: In-memory Python dictionary
+- Concurrency control: threading.Lock
+- Error response: HTTP 429 Too Many Requests
+
+The limiter counts successful and unsuccessful login
+requests that pass request-body validation.
+
+When the configured limit is exceeded, the API returns
+a Retry-After header indicating the waiting time
+in seconds.
+
+### Limitations
+
+The current implementation is intended for local,
+single-process learning environments.
+
+Rate-limiting state resets when the application restarts.
+
+A production deployment should consider centralized
+rate limiting, trusted proxy configuration, account-level
+controls and shared storage such as Redis.
 ## Account Status Management
 
 The project includes a local development utility for

@@ -3,6 +3,7 @@ import jwt
 from dotenv import load_dotenv
 import sqlite3
 from contextlib import asynccontextmanager
+from app.rate_limiter import LoginLimiter
 
 from fastapi import (
     FastAPI,
@@ -19,6 +20,9 @@ from fastapi.security import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.database import initialize, connection
+
+from app.rate_limiter import LoginLimiter
 from app.database import initialize, connection
 from app.schemas import (
     UserCreate,
@@ -52,7 +56,7 @@ async def lifespan(app: FastAPI):
             "JWT_SECRET is missing or too short."
         )
 
-    # Store secret in application state
+    # Store JWT secret
     app.state.jwt_secret = secret
 
     # Initialize database
@@ -60,7 +64,11 @@ async def lifespan(app: FastAPI):
 
     initialize(app.state.path)
 
+    # Initialize login rate limiter
+    app.state.login_limiter = LoginLimiter()
+
     print("Database initialized successfully.")
+    print("Login rate limiter initialized.")
 
     yield
 
@@ -185,6 +193,29 @@ def login(
     db=Depends(connection)
 ):
 
+    # Identify client IP address
+    client_ip = (
+        request.client.host
+        if request.client
+        else "unknown"
+    )
+    # Check login rate limit
+    retry_after = request.app.state.login_limiter.check(
+        client_ip
+    )
+    # Reject excessive login attempts
+    if retry_after > 0:
+
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Too many login attempts. "
+                "Please try again later."
+            ),
+            headers={
+                "Retry-After": str(retry_after)
+            }
+        )
     # Extract login credentials
     email = data.email.lower()
 
